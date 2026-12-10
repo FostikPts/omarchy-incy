@@ -4,6 +4,8 @@
 
 A bar widget for [Omarchy](https://omarchy.org/) that shows the status of the **INCY** VPN client and lets you quickly open or hide the INCY window from the bar.
 
+> Unofficial community plugin: not affiliated with or endorsed by INCY/incy.ai or the INCY rights holders.
+
 ## Features
 
 - Shows VPN state in the bar: connected, disconnected, connecting, or not installed.
@@ -14,7 +16,7 @@ A bar widget for [Omarchy](https://omarchy.org/) that shows the status of the **
 ## Requirements
 
 - [Omarchy](https://omarchy.org/) (Hyprland + Omarchy shell)
-- [INCY VPN](https://incy.ai/) installed (`/usr/bin/incy`)
+- [INCY VPN](https://incy.ai/) installed (`/usr/bin/incy`) — a third-party proprietary app, installed separately
 
 ## Installation
 
@@ -51,7 +53,7 @@ After that, add the "INCY" widget to your bar (if it doesn't appear automaticall
 
 ## How it works
 
-- `bin/incy-status` reads local INCY state (process, `tun_incy` interface, xray process, settings) and outputs JSON for the widget.
+- `bin/incy-status` reads local INCY state (process, `tun_incy` interface, xray process, settings/local DB in read-only mode) and outputs JSON for the widget.
 - Clicking the icon checks the current INCY window via `hyprctl clients` and shows/hides it.
 - The icon tooltip shows the connection status, server name, and click action.
 
@@ -62,6 +64,14 @@ After that, add the "INCY" widget to your bar (if it doesn't appear automaticall
 - `bin/incy-status` — read-only INCY status script (does not change VPN state)
 - `i18n/` — UI strings (Russian/English)
 
+## Disclaimer
+
+This is an unofficial community plugin for Omarchy. It is not affiliated with, endorsed by, or connected to INCY, [incy.ai](https://incy.ai/), or the INCY rights holders.
+
+INCY is a third-party proprietary application. The INCY name and brand belong to their respective owner. This repository does not include or distribute INCY code, binaries, or assets; a separately installed INCY client is required.
+
+The plugin only reads local INCY state to display status and toggles the window. It does not connect or disconnect the VPN and does not transmit INCY data.
+
 ## License
 
-MIT
+MIT (applies to this plugin's code only, not to the INCY application)

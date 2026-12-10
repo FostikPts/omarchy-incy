@@ -4,7 +4,7 @@
   "name": "INCY",
   "version": "1.0.0",
   "author": "admin",
-  "description": "INCY VPN status in the Omarchy bar; the shield opens and hides the real INCY app window.",
+  "description": "Unofficial Omarchy bar widget for INCY VPN status; the shield opens and hides the real INCY app window.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
   },
   "barWidget": {
     "displayName": "INCY",
-    "description": "VPN status; click the shield to open or hide the INCY window",
+    "description": "Unofficial VPN status widget; click the shield to open or hide the INCY window",
     "category": "Network",
     "defaultSection": "right",
     "allowMultiple": false
