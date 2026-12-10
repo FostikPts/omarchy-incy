@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "admin.incy",
+  "name": "INCY",
+  "version": "1.0.0",
+  "author": "admin",
+  "description": "INCY VPN status in the Omarchy bar; the shield opens and hides the real INCY app window.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "INCY",
+    "description": "VPN status; click the shield to open or hide the INCY window",
+    "category": "Network",
+    "defaultSection": "right",
+    "allowMultiple": false
+  }
+}

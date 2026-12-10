@@ -1,0 +1,9 @@
+{
+  "state.connected": "Подключён",
+  "state.disconnected": "Отключён",
+  "state.connecting": "Подключение",
+  "state.missing": "Не установлен",
+  "state.unknown": "Неизвестно",
+  "tip.show": "нажми, чтобы открыть",
+  "tip.hide": "нажми, чтобы скрыть"
+}

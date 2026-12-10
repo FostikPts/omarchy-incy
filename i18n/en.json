@@ -1,0 +1,9 @@
+{
+  "state.connected": "Connected",
+  "state.disconnected": "Disconnected",
+  "state.connecting": "Connecting",
+  "state.missing": "Not installed",
+  "state.unknown": "Unknown",
+  "tip.show": "click to open",
+  "tip.hide": "click to hide"
+}

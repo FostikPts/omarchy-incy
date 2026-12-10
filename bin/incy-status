@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Read-only INCY status for the admin.incy Omarchy bar widget.
+
+This script never starts, stops, connects or reconfigures the VPN. It only
+inspects local state:
+
+  * /proc                     -- is the INCY client running?
+  * /sys/class/net/tun_incy   -- is the TUN interface up?
+  * /var/tmp/incy-xray/pid    -- is the xray child process alive?
+  * ~/.config/incy/preferences.json
+  * ~/.local/share/incy/incy.db (opened read-only)
+
+Prints a single JSON object on stdout.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+TUN_NAME = "tun_incy"
+TUN_PATH = Path("/sys/class/net") / TUN_NAME
+PID_PATH = Path("/var/tmp/incy-xray/pid")
+PREFS_PATH = HOME / ".config/incy/preferences.json"
+DB_PATH = HOME / ".local/share/incy/incy.db"
+APP_CANDIDATES = (Path("/usr/bin/incy"), Path("/opt/incy/bin/incy"))
+APP_CFG = Path("/opt/incy/lib/app/incy.cfg")
+
+
+def safe_read(path: Path, limit: int = 1 << 20) -> str:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            return fh.read(limit)
+    except OSError:
+        return ""
+
+
+def process_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\x00", b" ").decode("utf-8", "replace").strip()
+
+
+def process_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # The xray child runs as root; EPERM still means the PID exists.
+        pass
+    except OSError:
+        return False
+    # A zombie still answers kill(0); treat it as gone.
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        state = stat.rsplit(")", 1)[1].split()[0]
+        if state == "Z":
+            return False
+    except (OSError, IndexError):
+        return False
+    return True
+
+
+def detect_app_running() -> bool:
+    """True when an INCY client process exists.
+
+    The jpackage launcher keeps the process name `incy`, but a fallback scan
+    of cmdline/exe keeps this working if it was started through another path.
+    """
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == os.getpid():
+            continue
+        try:
+            comm = (entry / "comm").read_text().strip()
+        except OSError:
+            comm = ""
+        if comm == "incy":
+            return True
+        cmdline = process_cmdline(pid)
+        if "llc.itdev.incy.MainKt" in cmdline:
+            return True
+        try:
+            exe = os.path.basename(os.readlink(entry / "exe"))
+        except OSError:
+            continue
+        if exe == "incy":
+            return True
+    return False
+
+
+def detect_tunnel() -> tuple[bool, bool, int]:
+    """Returns (tun_up, xray_alive, xray_pid)."""
+    tun_up = TUN_PATH.exists()
+    try:
+        pid = int(safe_read(PID_PATH).strip() or "0")
+    except ValueError:
+        pid = 0
+    xray_alive = process_alive(pid)
+    if xray_alive:
+        cmdline = process_cmdline(pid)
+        if cmdline and "xray" not in cmdline.lower() and "incy" not in cmdline.lower():
+            xray_alive = False
+    return tun_up, xray_alive, pid
+
+
+def load_preferences() -> dict:
+    raw = safe_read(PREFS_PATH)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_db_status(selected_id: str) -> tuple[dict, dict]:
+    """Returns (server, subscription) using a strictly read-only connection."""
+    server: dict = {}
+    subscription: dict = {}
+    if not DB_PATH.exists():
+        return server, subscription
+    uri = f"file:{DB_PATH}?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True, timeout=1.0)
+    except sqlite3.Error:
+        return server, subscription
+    try:
+        con.row_factory = sqlite3.Row
+        if selected_id:
+            try:
+                row = con.execute(
+                    "SELECT id, name, address, port, proxyProtocol "
+                    "FROM servers WHERE id = ? LIMIT 1",
+                    (selected_id,),
+                ).fetchone()
+                if row is not None:
+                    server = {
+                        "id": row["id"] or "",
+                        "name": row["name"] or "",
+                        "address": row["address"] or "",
+                        "port": int(row["port"] or 0),
+                        "protocol": row["proxyProtocol"] or "",
+                    }
+            except sqlite3.Error:
+                pass
+        try:
+            row = con.execute(
+                "SELECT name, userInfoExpire FROM subscriptions "
+                "WHERE isEnabled = 1 ORDER BY rowid LIMIT 1"
+            ).fetchone()
+            if row is not None:
+                expires = int(row["userInfoExpire"] or 0)
+                subscription = {
+                    "name": row["name"] or "",
+                    "expiresAt": expires * 1000 if expires > 0 else None,
+                }
+        except sqlite3.Error:
+            pass
+    finally:
+        try:
+            con.close()
+        except sqlite3.Error:
+            pass
+    return server, subscription
+
+
+def detect_version() -> str:
+    raw = safe_read(APP_CFG, 256 * 1024)
+    for line in raw.splitlines():
+        line = line.strip()
+        if line.startswith("java-options=-Djpackage.app-version="):
+            return line.split("=", 2)[-1].strip()
+    return ""
+
+
+def main() -> int:
+    installed = any(p.exists() for p in APP_CANDIDATES)
+    app_running = detect_app_running()
+    tun_up, xray_alive, xray_pid = detect_tunnel()
+    prefs = load_preferences()
+
+    tunnel_mode = str(prefs.get("tunnelMode") or "")
+    selected_id = str(prefs.get("selectedServerId") or "")
+
+    if tun_up and xray_alive:
+        state = "connected"
+    elif xray_alive or tun_up:
+        state = "connecting"
+    else:
+        state = "disconnected"
+
+    server, subscription = load_db_status(selected_id)
+
+    payload = {
+        "installed": installed,
+        "appRunning": app_running,
+        "connected": state == "connected",
+        "state": state,
+        "interface": TUN_NAME if tun_up else "",
+        "tunnelMode": tunnel_mode,
+        "xrayPid": xray_pid if xray_alive else 0,
+        "server": server,
+        "subscription": subscription,
+        "version": detect_version(),
+        "error": "",
+    }
+    json.dump(payload, sys.stdout, ensure_ascii=False, separators=(",", ":"))
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except BrokenPipeError:
+        raise SystemExit(0)
+    except Exception as exc:  # never break the panel because of a probe
+        json.dump(
+            {
+                "installed": any(p.exists() for p in APP_CANDIDATES),
+                "appRunning": False,
+                "connected": False,
+                "state": "unknown",
+                "interface": "",
+                "tunnelMode": "",
+                "xrayPid": 0,
+                "server": {},
+                "subscription": {},
+                "version": "",
+                "error": str(exc),
+            },
+            sys.stdout,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        sys.stdout.write("\n")
+        raise SystemExit(0)
